@@ -150,6 +150,12 @@ html.offline .net{display:block}
 .ln .tx{font-family:var(--body);font-size:17.5px;line-height:1.55;margin-top:2px;max-width:65ch}
 .ln.mine .who{color:var(--hl-ink)}
 .ln.cont{padding-top:3px}
+.vbox{margin-top:10px}
+.vbox summary{cursor:pointer;color:var(--hl-ink);font-weight:600;padding:6px 0}
+.vrow{display:flex;align-items:center;gap:8px;padding:6px 0;border-top:1px solid var(--rule)}
+.vrow span{flex:1 1 30%;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.vrow select{flex:1 1 55%;min-width:0}
+.vplay{flex:none;width:38px;height:38px;border-radius:50%;border:1px solid var(--rule);background:var(--btn);color:var(--ink);font-size:14px}
 .ln.cont.para{margin-top:10px}
 .ln.cont .who>span:not(.badge){display:none}
 .ln.mine .tx .s{background:var(--marker);color:var(--on);-webkit-box-decoration-break:clone;box-decoration-break:clone;padding:1px 3px;border-radius:2px}
@@ -327,7 +333,11 @@ input[type=range]{width:100%;accent-color:var(--red)}
     <div class="field"><label for="langSel">Idioma de la obra</label>
       <select id="langSel"><option value="es-AR">Español (Argentina)</option><option value="es-ES">Español (España)</option><option value="es-MX">Español (México)</option><option value="en-US">English</option><option value="pt-BR">Português</option><option value="it-IT">Italiano</option><option value="fr-FR">Français</option></select></div>
     <div class="field"><label for="rate">Velocidad de las otras voces <span id="rateV"></span></label><input type="range" id="rate" min="0.7" max="1.5" step="0.05"></div>
-    <div class="field"><label for="voiceSel">Voz</label><select id="voiceSel"></select></div>
+    <div class="field"><label for="voiceSel">Voz principal</label><select id="voiceSel"></select></div>
+    <div class="field"><label>Voces de los personajes</label>
+      <div class="seg" id="segVoice"><button data-v="multi">Una para cada uno</button><button data-v="one">Todos con la misma</button></div>
+      <details id="voiceBox" class="vbox"><summary>Elegir la voz de cada personaje</summary><div id="voiceList"></div></details>
+      <span class="hint" id="voiceHint"></span></div>
     <div class="field"><label class="tog" for="splitSent">Ensayar de a una oración<input type="checkbox" id="splitSent"></label>
       <span class="hint">Corta tus parlamentos largos (monólogos) en oraciones y te las pide una por una.</span></div>
     <label class="tog" for="readDirs">Leer las acotaciones en voz alta<input type="checkbox" id="readDirs"></label>
@@ -1316,7 +1326,7 @@ function buildModel(){
   });
   ITEMS.forEach((it, k) => { const pr = ITEMS[k-1]; it.cont = it.k === 'line' && pr && pr.k === 'line' && pr.who === it.who && !it.aside; });
   CHARS = p.chars;
-  VOICE = {}; CHARS.forEach((c,i) => VOICE[c.n] = {p: PITCH[i % PITCH.length], r: RATE[i % RATE.length]});
+  assignVoices();
   let act = '', scene = null, nScene = 0;
   SCENES = [];
   ITEMS.forEach((it, i) => {
@@ -1452,6 +1462,8 @@ function controls(){
 
 /* ---------- voz sintética ---------- */
 let voices = [];
+const PAIS = {ES:'España', MX:'México', US:'EE. UU.', AR:'Argentina', CO:'Colombia', CL:'Chile', '419':'Latinoamérica', BR:'Brasil', PT:'Portugal', GB:'Reino Unido', FR:'Francia', IT:'Italia'};
+function vLabel(v){ const n = v.name.replace(/\s*\(.*$/,'').replace(/^(Google|Microsoft)\s+/,'$1 '), c = (v.lang.split(/[-_]/)[1] || '').toUpperCase(); return n + (PAIS[c] ? ' · ' + PAIS[c] : c ? ' · ' + c : ''); }
 function rankVoice(v){
   const L = v.lang.replace('_','-'), want = (OBRA && OBRA.lang) || 'es-AR';
   let r = L === want ? 0 : L.slice(0,2) === want.slice(0,2) ? 2 : 6;
@@ -1464,18 +1476,59 @@ function loadVoices(){
   const want = ((OBRA && OBRA.lang) || 'es-AR').slice(0,2);
   voices = speechSynthesis.getVoices().filter(v => v.lang.toLowerCase().startsWith(want)).sort((a,b) => rankVoice(a) - rankVoice(b));
   const sel = $('#voiceSel');
-  sel.innerHTML = voices.length ? voices.map(v => `<option value="${esc(v.voiceURI)}">${esc(v.name)} (${esc(v.lang)})</option>`).join('') : '<option value="">Voz del sistema</option>';
+  sel.innerHTML = voices.length ? voices.map(v => `<option value="${esc(v.voiceURI)}">${esc(vLabel(v))}</option>`).join('') : '<option value="">Voz del sistema</option>';
   if(S.voiceURI && voices.some(v => v.voiceURI===S.voiceURI)) sel.value = S.voiceURI;
+  if(OBRA && CHARS.length){ assignVoices(); if(!$('#sheet').hidden) paintVoices(); }
 }
 if(HAS_TTS){ loadVoices(); speechSynthesis.onvoiceschanged = loadVoices; }
 function baseVoice(){ return voices.find(v => v.voiceURI===S.voiceURI) || voices[0] || null; }
+/* una voz distinta para cada personaje (en iPhone el tono no cambia, así que hacen falta voces distintas) */
+const F_VOICE = /m[oó]nica|paulina|marisol|helena|laura|sabina|elvira|dalia|elena|luc[ií]a|isabela|isabel|ximena|valeria|camila|paloma|carmen|flo\b|grandma|sandy|shelley|femen|female|mujer|abuela/i;
+const M_VOICE = /jorge|juan|diego|eddy|grandpa|reed|rocko|pablo|ra[uú]l|[aá]lvaro|carlos|jos[eé]|tom[aá]s|gonzalo|alonso|enrique|jaime|mascul|male\b|hombre|abuelo/i;
+const vGender = v => F_VOICE.test(v.name) ? 'f' : M_VOICE.test(v.name) ? 'm' : '';
+function cGender(n){
+  const w = n.split(/\s+/), f = w[0], l = w[w.length-1];
+  if(/^(TODOS|TODAS|VARIOS|VARIAS|CORO|VOCES|PUEBLO)$/.test(f)) return '';
+  if(/^(LA|LAS|DOÑA|SEÑORA|SRA|SEÑORITA|SRTA|MADRE|REINA|UNA|ABUELA|TÍA|TIA|HERMANA|NIÑA|MUJER|CHICA|MAMÁ|MAMA|PRINCESA|CONDESA|DUQUESA|SOR|MONJA|VIUDA|MUCHACHA|NOVIA|ESPOSA|HIJA|VECINA|CRIADA|SIRVIENTA|MAESTRA|DOCTORA|SEÑO)$/.test(f)) return 'f';
+  if(/^(EL|LOS|DON|SEÑOR|SR|PADRE|REY|UN|ABUELO|TÍO|TIO|HERMANO|NIÑO|HOMBRE|CHICO|PAPÁ|PAPA|PRÍNCIPE|PRINCIPE|CONDE|DUQUE|FRAY|CURA|CAPITÁN|CAPITAN|GENERAL|SOLDADO|VIUDO|MUCHACHO|NOVIO|ESPOSO|HIJO|VECINO|CRIADO|SIRVIENTE|MAESTRO|DOCTOR|COMISARIO|SARGENTO|CABO|OFICIAL|JUEZ|MÉDICO|MEDICO)$/.test(f)) return 'm';
+  if(/[0-9]$/.test(l) && w.length > 1) return cGender(w.slice(0,-1).join(' '));
+  if(/(A|AS)$/.test(l) && l.length > 2) return 'f';
+  if(/(O|OS|R|L|N|S|Z|D|E|I|Ú|Í|Y|Ó)$/.test(l)) return 'm';
+  return '';
+}
+function voicePool(){
+  // sin repetir el mismo nombre de voz (iPhone repite "Eddy" en España y México); la elegida, primero
+  const seen = new Set(), pool = [];
+  const base = baseVoice(); if(base){ pool.push(base); seen.add(base.name.replace(/\s*\(.*$/,'')); }
+  voices.forEach(v => { const k = v.name.replace(/\s*\(.*$/,''); if(!seen.has(k)){ seen.add(k); pool.push(v); } });
+  return pool;
+}
+function assignVoices(){
+  VOICE = {};
+  if(!OBRA) return;
+  const pool = S.voiceMode === 'one' ? [] : voicePool(), own = OBRA.voices || {};
+  let used = new Set(), round = 0;
+  [...CHARS].sort((a, b) => b.c - a.c).forEach((c, i) => {
+    const cfg = {p: 1, r: RATE[i % RATE.length]};
+    const pick = own[c.n] && voices.find(v => v.voiceURI === own[c.n]);
+    if(pick) cfg.v = pick.voiceURI;
+    else if(pool.length > 1){
+      if(used.size >= pool.length){ used = new Set(); round++; }
+      const g = cGender(c.n), free = pool.filter(v => !used.has(v.voiceURI));
+      const v = free.find(v => g && vGender(v) === g) || free.find(v => !vGender(v) || !g) || free[0];
+      used.add(v.voiceURI); cfg.v = v.voiceURI;
+      if(round) cfg.p = PITCH[(i + round) % PITCH.length];
+    } else cfg.p = PITCH[i % PITCH.length];
+    VOICE[c.n] = cfg;
+  });
+}
 function chunks(t){ return (t.match(/[^.!?…]+[.!?…]*["»”]?/g) || [t]).map(s => s.trim()).filter(Boolean); }
 function ttsText(s){ return s.replace(/['’`]/g,'').replace(/-/g,' ').replace(/[A-ZÁÉÍÓÚÑ]{3,}/g, w => w.toLowerCase()).replace(/\.\.\.+/g,'…'); }
 function sayOne(text, cfg){
   return new Promise(res => {
     if(!HAS_TTS){ setTimeout(res, 600 + text.length*65/S.rate); return; }
     const u = new SpeechSynthesisUtterance(text);
-    const v = baseVoice(); if(v){ u.voice = v; u.lang = v.lang; } else u.lang = (OBRA && OBRA.lang) || 'es-AR';
+    const v = (cfg.v && voices.find(x => x.voiceURI === cfg.v)) || baseVoice(); if(v){ try { u.voice = v; } catch(e){} u.lang = v.lang; } else u.lang = (OBRA && OBRA.lang) || 'es-AR';
     u.rate = clamp(S.rate*(cfg.r||1), .5, 2); u.pitch = clamp(cfg.p||1, 0, 2);
     let done = false; const fin = () => { if(done) return; done = true; clearTimeout(to); res(); };
     const to = setTimeout(fin, 3000 + text.length*130/S.rate);
@@ -1732,17 +1785,33 @@ function advHint(){
   $('#advHint').textContent = h[S.adv]; $('#strictField').hidden = S.adv !== 'mic' && S.adv !== 'type';
 }
 $('#rate').oninput = e => { S.rate = +e.target.value; $('#rateV').textContent = '· ' + S.rate.toFixed(2) + '×'; save(); };
-$('#voiceSel').onchange = e => { S.voiceURI = e.target.value; save(); hush(); sayOne(ttsText(LINES[0] ? LINES[0].p.filter(x=>x.s).map(x=>x.s).join(' ').slice(0,80) : 'Hola'), {p:1, r:1}); };
-$('#langSel').onchange = e => { OBRA.lang = e.target.value; if(!OBRA.example) save(); S.voiceURI = ''; loadVoices(); };
+$('#voiceSel').onchange = e => { S.voiceURI = e.target.value; save(); assignVoices(); paintVoices(); hush(); sayOne(ttsText(LINES[0] ? LINES[0].p.filter(x=>x.s).map(x=>x.s).join(' ').slice(0,80) : 'Hola'), {p:1, r:1}); };
+$('#langSel').onchange = e => { OBRA.lang = e.target.value; OBRA.voices = {}; if(!OBRA.example) save(); S.voiceURI = ''; loadVoices(); assignVoices(); paintVoices(); };
 $('#readDirs').onchange = e => { S.readDirs = e.target.checked; save(); };
 $('#splitSent').onchange = e => { OBRA.split = e.target.checked; if(!OBRA.example) save(); if(run.on) stopAll(); rebuild(); if(run.on) prepareMasks(run.idx); };
 $('#onlyMine').onchange = e => { S.onlyMine = e.target.checked; save(); };
+function paintVoices(){
+  const pool = voicePool(), mode = S.voiceMode === 'one' ? 'one' : 'multi';
+  document.querySelectorAll('#segVoice button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.v === mode)));
+  $('#voiceBox').hidden = mode === 'one' || !voices.length;
+  $('#voiceHint').textContent = !voices.length ? 'Tu teléfono no informa qué voces tiene: se usa la del sistema.'
+    : pool.length < 2 ? 'Tu teléfono tiene una sola voz en este idioma. En iPhone podés bajar más en Configuración › Accesibilidad › Contenido leído › Voces.'
+    : pool.length < CHARS.length - OBRA.mine.length ? `Tu teléfono tiene ${pool.length} voces en este idioma; si hay más personajes, algunas se repiten.` : '';
+  const opts = cur => voices.map(v => `<option value="${esc(v.voiceURI)}"${v.voiceURI===cur?' selected':''}>${esc(vLabel(v))}</option>`).join('');
+  $('#voiceList').innerHTML = [...CHARS].sort((a, b) => b.c - a.c).filter(c => !OBRA.mine.includes(c.n)).map(c =>
+    `<div class="vrow"><span>${esc(titleCase(c.n))}</span><select data-c="${esc(c.n)}">${opts((VOICE[c.n] || {}).v)}</select><button class="vplay" data-c="${esc(c.n)}" aria-label="Escuchar">▶</button></div>`).join('');
+}
+$('#segVoice').onclick = e => { const b = e.target.closest('button'); if(!b) return; S.voiceMode = b.dataset.v; save(); assignVoices(); paintVoices(); };
+function sampleOf(n){ const l = LINES.find(l => l.c.includes(n)); return ttsText(l ? l.p.filter(x => x.s).map(x => x.s).join(' ').slice(0, 90) : 'Hola, soy ' + titleCase(n)); }
+$('#voiceList').onchange = e => { const sl = e.target.closest('select'); if(!sl) return; OBRA.voices = Object.assign({}, OBRA.voices, {[sl.dataset.c]: sl.value}); if(!OBRA.example) save(); assignVoices(); hush(); sayOne(sampleOf(sl.dataset.c), VOICE[sl.dataset.c]); };
+$('#voiceList').onclick = e => { const b = e.target.closest('.vplay'); if(!b) return; hush(); sayOne(sampleOf(b.dataset.c), VOICE[b.dataset.c] || {}); };
 function openSheet(){
   if(run.on && !run.paused) pause();
   paintChips(); paintStart(); advHint();
   $('#rate').value = S.rate; $('#rateV').textContent = '· ' + (+S.rate).toFixed(2) + '×';
   $('#readDirs').checked = S.readDirs; $('#splitSent').checked = !!OBRA.split; $('#onlyMine').checked = S.onlyMine;
   $('#langSel').value = OBRA.lang || 'es-AR';
+  paintVoices();
   $('#sheet').hidden = false;
 }
 $('#openSet').onclick = openSheet;
