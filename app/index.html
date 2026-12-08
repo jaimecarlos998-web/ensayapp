@@ -1668,10 +1668,11 @@ function heardWords(t){ const out = []; t.replace(/%/g,' por ciento ').split(/[\
 function lev(a,b){ const m=a.length,n=b.length; if(Math.abs(m-n)>2) return 3; let prev=Array.from({length:n+1},(_,j)=>j); for(let i=1;i<=m;i++){ const cur=[i]; for(let j=1;j<=n;j++) cur[j]=Math.min(prev[j]+1,cur[j-1]+1,prev[j-1]+(a[i-1]===b[j-1]?0:1)); prev=cur; } return prev[n]; }
 function eq(a,b){ if(a===b) return true; const L=Math.max(a.length,b.length); if(Math.min(a.length,b.length)<3) return false; const d=lev(a,b); return (L>=4&&d<=1)||(L>=7&&d<=2); }
 function lcsMatch(exp, heard){
+  // alinea lo dicho con el texto; si una palabra se repite, cuenta la PRÓXIMA aparición (no la última)
   const n=exp.length, m=heard.length; const dp=Array.from({length:n+1},()=>new Uint16Array(m+1));
-  for(let i=1;i<=n;i++) for(let j=1;j<=m;j++) dp[i][j] = eq(exp[i-1].w, heard[j-1]) ? dp[i-1][j-1]+1 : Math.max(dp[i-1][j], dp[i][j-1]);
-  const got=new Set(); let i=n, j=m;
-  while(i>0 && j>0){ if(eq(exp[i-1].w, heard[j-1]) && dp[i][j]===dp[i-1][j-1]+1){ got.add(i-1); i--; j--; } else if(dp[i-1][j] >= dp[i][j-1]) i--; else j--; }
+  for(let i=n-1;i>=0;i--) for(let j=m-1;j>=0;j--) dp[i][j] = eq(exp[i].w, heard[j]) ? dp[i+1][j+1]+1 : Math.max(dp[i+1][j], dp[i][j+1]);
+  const got=new Set(); let i=0, j=0;
+  while(i<n && j<m){ if(eq(exp[i].w, heard[j]) && dp[i][j]===dp[i+1][j+1]+1){ got.add(i); i++; j++; } else if(dp[i][j+1] >= dp[i+1][j]) j++; else i++; }
   return got;
 }
 function micNet(){
