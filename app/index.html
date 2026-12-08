@@ -1503,22 +1503,38 @@ function voicePool(){
   voices.forEach(v => { const k = v.name.replace(/\s*\(.*$/,''); if(!seen.has(k)){ seen.add(k); pool.push(v); } });
   return pool;
 }
+// pocos tonos bien separados: graves para hombres, agudos para mujeres (Android los respeta; iPhone no)
+const P_M = [0.78, 0.92, 0.66, 1.02], P_F = [1.22, 1.08, 1.36, 1.15], P_N = [1, 1.18, 0.86, 1.3];
+const R_V = [1, 1.07, 0.93, 1.12];
 function assignVoices(){
   VOICE = {};
   if(!OBRA) return;
   const pool = S.voiceMode === 'one' ? [] : voicePool(), own = OBRA.voices || {};
-  let used = new Set(), round = 0;
+  const enough = pool.length >= CHARS.length;     // alcanza una voz por personaje (iPhone, computadora)
+  const used = new Set(), uses = {};
   [...CHARS].sort((a, b) => b.c - a.c).forEach((c, i) => {
-    const cfg = {p: 1, r: RATE[i % RATE.length]};
+    const g = cGender(c.n), cfg = {p: 1, r: 1};
     const pick = own[c.n] && voices.find(v => v.voiceURI === own[c.n]);
-    if(pick) cfg.v = pick.voiceURI;
-    else if(pool.length > 1){
-      if(used.size >= pool.length){ used = new Set(); round++; }
-      const g = cGender(c.n), free = pool.filter(v => !used.has(v.voiceURI));
-      const v = free.find(v => g && vGender(v) === g) || free.find(v => !vGender(v) || !g) || free[0];
-      used.add(v.voiceURI); cfg.v = v.voiceURI;
-      if(round) cfg.p = PITCH[(i + round) % PITCH.length];
-    } else cfg.p = PITCH[i % PITCH.length];
+    let v = pick || null;
+    if(!v && pool.length > 1){
+      if(enough){
+        const free = pool.filter(x => !used.has(x.voiceURI));
+        v = free.find(x => g && vGender(x) === g) || free.find(x => !vGender(x) || !g) || free[0];
+      } else {
+        // pocas voces (Android): repartir parejo y que cada uno tenga su tono
+        const n = x => uses[x.voiceURI] || 0, min = Math.min(...pool.map(n));
+        const low = pool.filter(x => n(x) === min);
+        v = low.find(x => g && vGender(x) === g) || low.find(x => !vGender(x) || !g) || low[0];
+      }
+    }
+    if(!v && pool.length === 1) v = pool[0];
+    if(v){ cfg.v = v.voiceURI; used.add(v.voiceURI); }
+    if(!enough || !v){
+      const key = (v ? v.voiceURI : '') + '|' + g, k = uses[key] || 0; uses[key] = k + 1;
+      const L = g === 'm' ? P_M : g === 'f' ? P_F : P_N;
+      cfg.p = L[k % L.length]; cfg.r = R_V[(k + Math.floor(k / L.length)) % R_V.length];
+    }
+    if(v) uses[v.voiceURI] = (uses[v.voiceURI] || 0) + 1;
     VOICE[c.n] = cfg;
   });
 }
@@ -1796,7 +1812,7 @@ function paintVoices(){
   $('#voiceBox').hidden = mode === 'one' || !voices.length;
   $('#voiceHint').textContent = !voices.length ? 'Tu teléfono no informa qué voces tiene: se usa la del sistema.'
     : pool.length < 2 ? 'Tu teléfono tiene una sola voz en este idioma. En iPhone podés bajar más en Configuración › Accesibilidad › Contenido leído › Voces.'
-    : pool.length < CHARS.length - OBRA.mine.length ? `Tu teléfono tiene ${pool.length} voces en este idioma; si hay más personajes, algunas se repiten.` : '';
+    : pool.length < CHARS.length ? `Tu teléfono tiene ${pool.length} voces en este idioma, así que a cada personaje le doy además un tono propio (más grave o más agudo) y un ritmo un poco distinto. Con ▶ podés escucharlos.` : '';
   const opts = cur => voices.map(v => `<option value="${esc(v.voiceURI)}"${v.voiceURI===cur?' selected':''}>${esc(vLabel(v))}</option>`).join('');
   $('#voiceList').innerHTML = [...CHARS].sort((a, b) => b.c - a.c).filter(c => !OBRA.mine.includes(c.n)).map(c =>
     `<div class="vrow"><span>${esc(titleCase(c.n))}</span><select data-c="${esc(c.n)}">${opts((VOICE[c.n] || {}).v)}</select><button class="vplay" data-c="${esc(c.n)}" aria-label="Escuchar">▶</button></div>`).join('');
