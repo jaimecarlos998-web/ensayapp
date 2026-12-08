@@ -8,7 +8,7 @@ files = []
 for d, _, fs in os.walk(root):
     for f in fs:
         p = os.path.relpath(os.path.join(d, f), root).replace(os.sep, '/')
-        if p not in skip: files.append(p)
+        if p not in skip and not p.startswith('voces/') and p != 'prueba-voces.html': files.append(p)  # las voces se bajan aparte
 files.sort()
 h = hashlib.sha1()
 for p in files:

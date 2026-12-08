@@ -1,0 +1,5 @@
+Voces propias de EnsayApp (prueba).
+- piper.js: motor de EnsayApp.
+- ort.*: ONNX Runtime Web 1.22.0 (MIT, Microsoft).
+- piper_phonemize.*: Piper phonemize + eSpeak NG compilados a WebAssembly (@diffusionstudio/piper-wasm 1.0.0; Piper MIT, eSpeak NG GPL-3.0).
+- Las voces (modelos Piper, rhasspy/piper-voices en Hugging Face) se bajan en el teléfono la primera vez.

@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>EnsayApp · prueba de voces</title>
+<meta name="theme-color" content="#15120f">
+<link rel="stylesheet" href="fonts/fonts.css">
+<style>
+:root{--bg:#15120f;--panel:#1f1b17;--btn:#29231e;--ink:#f1ebe0;--mute:#a1988c;--rule:#35302a;--red:#e2432c;--hl:#ffe45c;--ok:#7fd08f}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.45 'Barlow Semi Condensed','Arial Narrow',system-ui,sans-serif;padding:18px 16px 60px;max-width:640px;margin:auto}
+h1{font-size:26px;margin:6px 0 4px}
+h2{font-size:14px;letter-spacing:.14em;text-transform:uppercase;color:var(--mute);margin:26px 0 10px}
+p{margin:6px 0;color:var(--mute)}
+.card{background:var(--panel);border:1px solid var(--rule);border-radius:14px;padding:12px 14px;margin:8px 0}
+.row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.row .grow{flex:1 1 160px;min-width:0}
+.name{font-weight:700;font-size:18px}
+.small{font-size:14px;color:var(--mute)}
+button{font:inherit;font-weight:600;background:var(--btn);color:var(--ink);border:1px solid var(--rule);border-radius:10px;padding:9px 14px;cursor:pointer}
+button.pri{background:var(--red);border-color:var(--red);color:#fff}
+button:disabled{opacity:.45}
+.play{width:46px;height:46px;border-radius:50%;padding:0;font-size:17px}
+textarea{width:100%;min-height:84px;background:var(--btn);color:var(--ink);border:1px solid var(--rule);border-radius:10px;padding:10px;font:inherit}
+input[type=range]{width:100%;accent-color:var(--hl)}
+.bar{height:6px;background:var(--rule);border-radius:3px;overflow:hidden;margin-top:8px}
+.bar i{display:block;height:100%;width:0;background:var(--hl)}
+.ok{color:var(--ok)}
+#log{font-size:15px;color:var(--mute);white-space:pre-wrap;margin-top:8px}
+.esc p{color:var(--ink);margin:4px 0}
+.esc p.on{color:var(--hl)}
+.esc b{color:var(--mute);font-weight:600}
+</style>
+</head>
+<body>
+<h1>Prueba de voces</h1>
+<p>Voces que se bajan una vez y después se generan en el mismo teléfono, sin internet y sin pagar nada. Probá con wifi: cada voz pesa entre 60 y 115 MB.</p>
+
+<h2>1 · Bajá una o dos voces</h2>
+<div id="voces"></div>
+<p class="small" id="espacio"></p>
+
+<h2>2 · Escuchalas</h2>
+<textarea id="txt">¡Mierdra! ¿Qué te ocurre, Padre Ubú? Por mi velón verde, no entiendo nada de lo que decís.</textarea>
+<div class="card">
+  <div class="small">Tono <span id="tonoV"></span></div>
+  <input type="range" id="tono" min="0.8" max="1.25" step="0.05" value="1">
+  <div class="small">Ritmo <span id="ritmoV"></span></div>
+  <input type="range" id="ritmo" min="0.8" max="1.3" step="0.05" value="1">
+</div>
+<div id="hablan"></div>
+<div id="log"></div>
+
+<h2>3 · Una escena de prueba</h2>
+<p>Tres personajes seguidos, cada uno con su voz y su tono, como sonaría en el ensayo.</p>
+<button class="pri" id="escenaBtn" disabled>Escuchar la escena</button>
+<div class="card esc" id="escena"></div>
+
+<script type="module">
+import * as P from './voces/piper.js';
+const $ = s => document.querySelector(s);
+const q = new URLSearchParams(location.search);
+if(q.get('base')) P.setBase(q.get('base'));
+
+const audio = new Audio(); audio.preload = 'auto';
+let unlocked = false;
+function unlock(){ // iPhone: el audio tiene que arrancar dentro del toque
+  if(unlocked) return; unlocked = true;
+  audio.src = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAESsAACJWAAACABAAZGF0YQAAAAA=';
+  audio.play().catch(() => {});
+}
+function play(blob, tono){
+  return new Promise(res => {
+    audio.src = URL.createObjectURL(blob);
+    audio.preservesPitch = false; audio.webkitPreservesPitch = false; audio.mozPreservesPitch = false;
+    audio.playbackRate = tono;
+    audio.onended = audio.onerror = () => res();
+    audio.play().catch(e => { log('No pude reproducir: ' + e.message); res(); });
+  });
+}
+const log = t => { $('#log').textContent = t; };
+const fmt = n => n.toFixed(1).replace('.', ',');
+
+async function pintar(){
+  const box = $('#voces'); box.innerHTML = '';
+  for(const v of P.VOCES){
+    const ok = await P.bajada(v.id);
+    const d = document.createElement('div'); d.className = 'card';
+    d.innerHTML = `<div class="row"><div class="grow"><div class="name">${v.hablantes.map(h => h.n.replace(/ (hombre|mujer)$/,'')).filter((x,i,a)=>a.indexOf(x)===i).join(', ')}</div>
+      <div class="small">${v.pais} · ${v.hablantes.map(h => h.g === 'f' ? 'mujer' : 'hombre').join(' y ')} · ${v.mb} MB</div></div>
+      ${ok ? '<span class="ok">Bajada</span><button data-del>Borrar</button>' : '<button data-get>Bajar</button>'}</div><div class="bar" hidden><i></i></div><div class="small" data-st></div>`;
+    const st = d.querySelector('[data-st]');
+    const get = d.querySelector('[data-get]'), del = d.querySelector('[data-del]');
+    if(get) get.onclick = async () => {
+      get.disabled = true; d.querySelector('.bar').hidden = false;
+      try {
+        await P.bajar(v.id, (a, t) => { d.querySelector('.bar i').style.width = (t ? a / t * 100 : 50) + '%'; st.textContent = 'Bajando… ' + Math.round(a / 1e6) + (t ? ' de ' + Math.round(t / 1e6) : '') + ' MB'; });
+        st.textContent = 'Preparando…'; const t0 = performance.now(); await P.cargar(v.id);
+        st.textContent = 'Lista (tardó ' + fmt((performance.now() - t0) / 1000) + ' s en abrirse)';
+      } catch(e){ st.textContent = 'Error: ' + e.message; get.disabled = false; return; }
+      pintar();
+    };
+    if(del) del.onclick = async () => { await P.borrar(v.id); pintar(); };
+    box.appendChild(d);
+  }
+  pintarHablan(); espacio();
+}
+async function disponibles(){
+  const r = [];
+  for(const v of P.VOCES) if(await P.bajada(v.id)) v.hablantes.forEach(h => r.push({id: v.id, ...h, pais: v.pais}));
+  return r;
+}
+async function pintarHablan(){
+  const hs = await disponibles(), box = $('#hablan'); box.innerHTML = '';
+  if(!hs.length){ box.innerHTML = '<p>Bajá una voz arriba para escucharla.</p>'; $('#escenaBtn').disabled = true; return; }
+  hs.forEach(h => {
+    const d = document.createElement('div'); d.className = 'card row';
+    d.innerHTML = `<button class="play" aria-label="Escuchar">▶</button><div class="grow"><div class="name">${h.n}</div><div class="small">${h.pais}</div></div>`;
+    d.querySelector('button').onclick = async e => {
+      unlock(); const b = e.currentTarget; b.disabled = true; log('Generando…');
+      try {
+        const tono = +$('#tono').value, ritmo = +$('#ritmo').value;
+        const r = await P.generar(h.id, h.sid, $('#txt').value, {ritmo: ritmo / tono});
+        log(`Tardó ${fmt(r.ms / 1000)} s en armar ${fmt(r.seg / tono * 1)} s de audio.`);
+        await play(r.wav, tono);
+      } catch(err){ log('Error: ' + err.message); }
+      b.disabled = false;
+    };
+    box.appendChild(d);
+  });
+  $('#escenaBtn').disabled = false;
+}
+async function espacio(){
+  try { const e = await navigator.storage.estimate(); $('#espacio').textContent = `Ocupado por las voces y la app: ${Math.round(e.usage / 1e6)} MB.`; } catch(e){}
+}
+const ESCENA = [
+  ['PADRE UBÚ', 'm', 0.86, '¡Mierdra! ¿Y si nos pega patadas? Me acuerdo ahora de que tiene unos zapatos de hierro que hacen mucho daño.'],
+  ['MADRE UBÚ', 'f', 1.08, '¡Oh! El muy traidor, cobarde, malo, y roñoso tipejo.'],
+  ['CAPITÁN BORDURA', 'm', 0.96, '¿No sería mejor arrojarnos sobre él todos a la vez berreando y aullando?'],
+  ['MADRE UBÚ', 'f', 1.08, 'Sí, y a la que muera tú tomarás el cetro y la corona.'],
+  ['PADRE UBÚ', 'm', 0.86, '¡Por mi velón verde! Bien, entonces intentaré pisarle.'],
+];
+$('#escenaBtn').onclick = async () => {
+  unlock(); const btn = $('#escenaBtn'); btn.disabled = true;
+  const hs = await disponibles();
+  const pick = (g, k) => { const m = hs.filter(h => h.g === g); return (m.length ? m : hs)[k % (m.length || hs.length)]; };
+  const quien = {'PADRE UBÚ': pick('m', 0), 'MADRE UBÚ': pick('f', 0), 'CAPITÁN BORDURA': pick('m', 1)};
+  const box = $('#escena');
+  box.innerHTML = ESCENA.map(([n, , , t]) => `<p><b>${n}:</b> ${t}</p>`).join('');
+  const gen = i => { const [n, , tono, t] = ESCENA[i], h = quien[n]; return P.generar(h.id, h.sid, t, {ritmo: 1 / tono}).then(r => ({...r, tono})); };
+  let next = gen(0), espera = 0;
+  for(let i = 0; i < ESCENA.length; i++){
+    const t0 = performance.now(); const r = await next; espera += performance.now() - t0;
+    if(i + 1 < ESCENA.length) next = gen(i + 1);   // prepara la próxima mientras suena esta
+    box.querySelectorAll('p').forEach((p, k) => p.classList.toggle('on', k === i));
+    await play(r.wav, r.tono);
+  }
+  box.querySelectorAll('p').forEach(p => p.classList.remove('on'));
+  log(`Escena terminada. Silencio total esperando la voz: ${fmt(espera / 1000)} s.`);
+  btn.disabled = false;
+};
+$('#tono').oninput = e => $('#tonoV').textContent = '· ' + (+e.target.value).toFixed(2) + '×';
+$('#ritmo').oninput = e => $('#ritmoV').textContent = '· ' + (+e.target.value).toFixed(2) + '×';
+$('#tono').oninput({target: $('#tono')}); $('#ritmo').oninput({target: $('#ritmo')});
+pintar();
+</script>
+</body>
+</html>
