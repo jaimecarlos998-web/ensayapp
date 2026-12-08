@@ -13,6 +13,7 @@ files.sort()
 h = hashlib.sha1()
 for p in files:
     h.update(p.encode()); h.update(open(os.path.join(root, p), 'rb').read())
+h.update(open(os.path.join(here, 'sw.template.js'), 'rb').read())
 ver = h.hexdigest()[:10]
 tpl = open(os.path.join(here, 'sw.template.js'), encoding='utf-8').read()
 out = tpl.replace('__VERSION__', ver).replace('__PRECACHE__', json.dumps(['./'] + files, indent=1))

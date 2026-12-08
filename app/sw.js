@@ -1,5 +1,5 @@
 /* Service worker del Ensayador: todo queda guardado en el teléfono. */
-const CACHE = 'ensayapp-1a4702f2a2';
+const CACHE = 'ensayapp-d894cadd1e';
 const PRECACHE = [
  "./",
  "fonts/alfa-slab-one-latin-400-normal.woff2",
@@ -41,6 +41,9 @@ self.addEventListener('fetch', e => {
   if(req.method !== 'GET') return;
   const url = new URL(req.url);
   if(url.origin !== location.origin) return;
+  // páginas aparte (como prueba-voces.html): siempre de internet, sin tocar lo guardado de la app
+  if(req.mode === 'navigate' && !url.pathname.endsWith('/') && !url.pathname.endsWith('/index.html')) return;
+  if(url.pathname.includes('/voces/')) return;
   const shell = req.mode === 'navigate' || url.pathname.endsWith('/index.html') || url.pathname.endsWith('/') || url.pathname.endsWith('manifest.webmanifest');
   if(shell){
     // la página: se abre al toque desde el teléfono y se actualiza en segundo plano
